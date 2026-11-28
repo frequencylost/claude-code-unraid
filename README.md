@@ -13,10 +13,15 @@ Always-on [Claude Code](https://claude.com/claude-code) in a container on Unraid
 |---|---|
 | Normal user, not root | `USER 99:100` (Unraid's nobody:users). No `sudo` |
 | Bypass mode impossible | `/etc/claude-code/managed-settings.json` sets `disableBypassPermissionsMode: "disable"`. It's root-owned, so the `claude` user can't change it |
-| Secrets kept out of chats | The managed `deny` rules stop Claude's file tools reading `~/.ssh`, `~/.claude/.credentials.json` and the `gh` token. This is defence in depth: it covers Claude's Read and Edit tools, not every shell command |
+| Secrets kept out of chats | The managed `deny` rules stop Claude's file tools reading `~/.ssh`, `~/.claude/.credentials.json`, the `gh` token and `~/.git-credentials`. This is defence in depth: it covers Claude's Read and Edit tools, not every shell command |
 | No extra privileges | `--cap-drop=ALL --security-opt=no-new-privileges --pids-limit=2048` |
 | Own network | Bridge networking. Outbound internet and LAN still work, but the container can't reach the server's `127.0.0.1`-only services or listen on the server's ports. Remote Control only connects outwards, so it needs no ports |
 | Patched | Weekly full rebuild in GitHub Actions (`no-cache` on the scheduled run) |
+
+**GitHub access (recommended):** use a fine-grained token limited to *selected repositories*, with **Contents: read and write** only. Sign in with `gh auth login` (paste the token), then run `gh auth setup-git`, so git gets the token from `gh` and never stores it as plain text. Don't set `credential.helper store`. With that token the container can't create, delete or reconfigure repos. To publish a new project:
+1. Create the empty repo on github.com.
+2. Tick it under the token's repository access.
+3. Push.
 
 What still depends on you:
 - **Two-step verification on your Claude account.** Anyone who gets into it can drive these chats.

@@ -7,7 +7,9 @@
       "Read(~/.claude/.credentials.json)",
       "Edit(~/.claude/.credentials.json)",
       "Read(~/.config/gh/hosts.yml)",
-      "Edit(~/.config/gh/hosts.yml)"
+      "Edit(~/.config/gh/hosts.yml)",
+      "Read(~/.git-credentials)",
+      "Edit(~/.git-credentials)"
     ]
   }
 }
