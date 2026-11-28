@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-code</Name>
+  <Repository>ghcr.io/frequencylost/claude-code-unraid:latest</Repository>
+  <Registry>https://github.com/FrequencyLost/claude-code-unraid/pkgs/container/claude-code-unraid</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/FrequencyLost/claude-code-unraid/issues</Support>
+  <Project>https://github.com/FrequencyLost/claude-code-unraid</Project>
+  <Overview>Always-on Claude Code, reachable from the Claude app on any device via Remote Control. Runs as a normal user (99:100) with bypass mode disabled. Starts a lobby chat ("tower") plus one chat per project folder in /workspace, and restarts them all after a container restart. Claude Code updates itself inside the persisted home.</Overview>
+  <Category>AI: Productivity: Tools:</Category>
+  <WebUI>https://claude.ai/code</WebUI>
+  <Icon>https://claude.ai/images/claude_app_icon.png</Icon>
+  <ExtraParams>--hostname=claude-code --memory=12g --cpus=8 --pids-limit=2048 --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Home (sign-in, chat history, SSH keys)" Target="/home/claude" Default="/mnt/supercache/appdata/claude-code/home" Mode="rw" Description="Persisted home folder: .claude/, .claude.json, .ssh/, ~/.local (self-updating Claude Code, pipx/uv tools) and ~/.npm-global. Must be owned by 99:100." Type="Path" Display="always" Required="true" Mask="false">/mnt/supercache/appdata/claude-code/home</Config>
+  <Config Name="Workspace (one folder per project)" Target="/workspace" Default="/mnt/supercache/appdata/claude-code/workspace" Mode="rw" Description="Each subfolder is a project and gets its own chat. Must be owned by 99:100." Type="Path" Display="always" Required="true" Mask="false">/mnt/supercache/appdata/claude-code/workspace</Config>
+  <Config Name="Lobby chat name" Target="REMOTE_CONTROL_NAME" Default="tower" Mode="" Description="Remote Control name of the chat that runs in /workspace itself." Type="Variable" Display="always" Required="false" Mask="false">tower</Config>
+  <Config Name="Start project chats" Target="AUTOSTART_PROJECTS" Default="all" Mode="" Description="all = one chat per folder in /workspace; none = lobby only; or a space-separated list of folder names." Type="Variable" Display="always" Required="false" Mask="false">all</Config>
+  <Config Name="Skip these projects" Target="AUTOSTART_EXCLUDE" Default="" Mode="" Description="Space-separated folder names to leave stopped." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Git name" Target="GIT_USER_NAME" Default="" Mode="" Description="Name used for commits made in the container." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Git email" Target="GIT_USER_EMAIL" Default="" Mode="" Description="Email used for commits made in the container (a GitHub noreply address works)." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="TZ" Target="TZ" Default="Europe/London" Mode="" Description="Timezone." Type="Variable" Display="advanced" Required="false" Mask="false">Europe/London</Config>
+  <Config Name="tmux session" Target="TMUX_SESSION" Default="main" Mode="" Description="Name of the tmux session holding all chats." Type="Variable" Display="advanced" Required="false" Mask="false">main</Config>
+</Container>

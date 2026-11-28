@@ -1,0 +1,47 @@
+#!/bin/bash
+# Start one Remote Control chat per project folder, each in its own tmux window, running in
+# /workspace/<project> and named after it. Projects that are already running are skipped.
+#
+#   claude-projects                  every folder in /workspace (or AUTOSTART_PROJECTS if set to a list)
+#   claude-projects agregarr ...     only the named projects
+#
+# From the Unraid server:  docker exec claude-code claude-projects
+#
+# Behaviour to know about:
+#   - Each project continues its latest chat, so Claude keeps full context, but the Claude apps
+#     show only NEW messages. To see a chat's earlier messages in the apps, in that window run
+#     /exit, then `claude --resume <id>` (no flag), then `/remote-control <name>` and accept.
+#   - A long chat that has been idle for a while stops at "Resume this conversation?" and a new
+#     folder stops at the folder-trust question. Both wait in tmux for your answer.
+#   - Folder names must not contain spaces.
+set -u
+
+S="${TMUX_SESSION:-main}"
+LOBBY="${REMOTE_CONTROL_NAME:-tower}"
+EXCLUDE=" ${AUTOSTART_EXCLUDE:-} "
+
+if [ "$#" -gt 0 ]; then
+  list="$*"
+elif [ -n "${AUTOSTART_PROJECTS:-}" ] && [ "${AUTOSTART_PROJECTS}" != "all" ] && [ "${AUTOSTART_PROJECTS}" != "none" ]; then
+  list="$AUTOSTART_PROJECTS"
+else
+  list="$(find /workspace -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort)"
+fi
+
+tmux has-session -t "$S" 2>/dev/null || { echo "tmux session '$S' not found"; exit 1; }
+
+for p in $list; do
+  case "$EXCLUDE" in *" $p "*) echo "skip $p: excluded"; continue ;; esac
+  if [ "$p" = "$LOBBY" ]; then echo "skip $p: same name as the lobby"; continue; fi
+  d="/workspace/$p"
+  [ -d "$d" ] || { echo "skip $p: no folder $d"; continue; }
+  if tmux list-windows -t "$S" -F '#{window_name}' | grep -qx -- "$p"; then
+    echo "skip $p: already running"; continue
+  fi
+  tmux new-window -d -t "$S" -n "$p" -c "$d"
+  tmux set-option -w -t "$S:$p" automatic-rename off >/dev/null
+  tmux set-option -w -t "$S:$p" allow-rename off >/dev/null
+  # Resume the project's latest chat; if it has none yet, start a new one.
+  tmux send-keys -t "$S:$p" "claude --continue --remote-control '$p' || claude --remote-control '$p'" C-m
+  echo "started $p"
+done
