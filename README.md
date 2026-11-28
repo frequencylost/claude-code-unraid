@@ -73,6 +73,17 @@ Trust isn't the only safeguard: the docs note a repo's hooks can run with only p
 
 To try an apt package first, without rebuilding, run as root from the server: `ssh unraid docker exec -u 0 claude-code apt-get install -y <pkg>`. It's gone after the next image update.
 
+## Which chat each project reopens
+
+After a restart, `claude-projects` picks each project's chat with the **most recent real message**. It doesn't go by the most recently touched file, because reconnect status lines also touch files.
+
+- **That message is less than `STALE_DAYS` old (default 7):** it reopens that exact chat with `claude --resume <id> --remote-control <name>`. A chat that already had Remote Control reattaches to its existing app entry, history included.
+- **The message is older, or there's no chat:** it starts a **fresh chat**. That avoids the terminal-only **"Resume this conversation?"** question, and the cost of re-reading a long, idle chat. The old chat stays saved; reopen it with `/resume` in that project's tmux window.
+
+To preview the choices without starting anything: `docker exec -e CLAUDE_PROJECTS_DRY_RUN=1 claude-code claude-projects`.
+
+That question also seems to depend on a chat's size, so a very large chat idle for a few days can still ask. If that happens, lower `STALE_DAYS`, or `/compact` big chats.
+
 ## Restarts: what to expect
 
 - **What comes back:** the lobby and all project chats restart, each continuing its latest chat with full context.

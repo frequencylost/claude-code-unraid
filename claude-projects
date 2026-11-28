@@ -7,14 +7,51 @@
 #
 # From the Unraid server:  docker exec claude-code claude-projects
 #
-# Behaviour to know about:
-#   - Each project continues its latest chat, so Claude keeps full context, but the Claude apps
-#     show only NEW messages. To see a chat's earlier messages in the apps, in that window run
-#     /exit, then `claude --resume <id>` (no flag), then `/remote-control <name>` and accept.
-#   - A long chat that has been idle for a while stops at "Resume this conversation?" and a new
-#     folder stops at the folder-trust question. Both wait in tmux for your answer.
+# Which chat each project opens:
+#   - The project's chat with the most recent real message (not just the most recently touched file),
+#     if that message is less than STALE_DAYS old (default 7): reopened with `claude --resume <id>`.
+#     If that chat already had Remote Control, it reattaches to its existing app entry with history.
+#   - Otherwise (no chat yet, or the latest is older): a fresh chat. This avoids the terminal-only
+#     "Resume this conversation?" question for long-idle chats. The old chat stays saved; reopen it
+#     with /resume in that tmux window.
+#   - CLAUDE_PROJECTS_DRY_RUN=1 prints the decision for each project without starting anything.
+#
+# Other behaviour:
+#   - A new folder stops at the folder-trust question in tmux (claude-new-project avoids that for your own repos).
 #   - Folder names must not contain spaces.
 set -u
+STALE_DAYS="${STALE_DAYS:-7}"
+DRY="${CLAUDE_PROJECTS_DRY_RUN:-0}"
+
+# Prints "resume <id> <age-days>", "stale <id> <age-days>" or "new" for a project folder.
+pick_chat() {
+  python3 - "$1" "$STALE_DAYS" <<'PY'
+import datetime, glob, json, os, re, sys
+folder, days = sys.argv[1], float(sys.argv[2])
+bucket = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", folder))
+best_id, best_ts = None, None
+for path in glob.glob(os.path.join(bucket, "*.jsonl")):
+    last = None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"type":"user"' not in line and '"type":"assistant"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except Exception:
+                continue
+            if o.get("type") in ("user", "assistant") and o.get("timestamp") and not o.get("isSidechain"):
+                last = max(last, o["timestamp"]) if last else o["timestamp"]
+    if last and (best_ts is None or last > best_ts):
+        best_id, best_ts = os.path.basename(path)[:-len(".jsonl")], last
+if not best_id:
+    print("new")
+else:
+    when = datetime.datetime.fromisoformat(best_ts.replace("Z", "+00:00"))
+    age = (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() / 86400
+    print(f"{'resume' if age <= days else 'stale'} {best_id} {age:.1f}")
+PY
+}
 
 S="${TMUX_SESSION:-main}"
 LOBBY="${REMOTE_CONTROL_NAME:-tower}"
@@ -35,13 +72,22 @@ for p in $list; do
   if [ "$p" = "$LOBBY" ]; then echo "skip $p: same name as the lobby"; continue; fi
   d="/workspace/$p"
   [ -d "$d" ] || { echo "skip $p: no folder $d"; continue; }
-  if tmux list-windows -t "$S" -F '#{window_name}' | grep -qx -- "$p"; then
+  if [ "$DRY" != "1" ] && tmux list-windows -t "$S" -F '#{window_name}' | grep -qx -- "$p"; then
     echo "skip $p: already running"; continue
   fi
+  read -r decision chat age <<<"$(pick_chat "$d")"
+  case "$decision" in
+    resume) cmd="claude --resume '$chat' --remote-control '$p' || claude --remote-control '$p'"
+            why="reopening chat $chat (last message ${age} days ago)" ;;
+    stale)  cmd="claude --remote-control '$p'"
+            why="fresh chat; latest chat $chat is ${age} days old (> ${STALE_DAYS}), reopen it with /resume if needed" ;;
+    *)      cmd="claude --remote-control '$p'"
+            why="fresh chat; no earlier chat" ;;
+  esac
+  if [ "$DRY" = "1" ]; then echo "dry-run $p: $why"; continue; fi
   tmux new-window -d -t "$S" -n "$p" -c "$d"
   tmux set-option -w -t "$S:$p" automatic-rename off >/dev/null
   tmux set-option -w -t "$S:$p" allow-rename off >/dev/null
-  # Resume the project's latest chat; if it has none yet, start a new one.
-  tmux send-keys -t "$S:$p" "claude --continue --remote-control '$p' || claude --remote-control '$p'" C-m
-  echo "started $p"
+  tmux send-keys -t "$S:$p" "$cmd" C-m
+  echo "started $p: $why"
 done
