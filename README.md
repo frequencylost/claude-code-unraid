@@ -36,12 +36,25 @@ Both host folders must be owned by `99:100`.
 
 - **Open a chat:** in the Claude app → Code, pick `tower` or a project name.
 - **Attach in a terminal:** `ssh unraid -t docker exec -it claude-code tmux attach -t main`. Use **Ctrl-b w** to pick a window and **Ctrl-b d** to detach.
-- **New project:**
-  1. `ssh unraid "docker exec claude-code git clone https://github.com/<owner>/<repo> /workspace/<name>"`
-  2. `ssh unraid docker exec claude-code claude-projects <name>`
-  3. Answer the one-time folder-trust question in tmux.
+- **New project:** ask the lobby chat in plain words, such as "Create a new project called plex-tools" or "Make a project for my seadex-scout repo". It runs `claude-new-project`, which creates or clones the folder, marks it trusted if it's yours, and starts its chat. You can also run it yourself: `ssh unraid docker exec claude-code claude-new-project <name> [git-url]`.
 - **Restart project chats by hand:** `ssh unraid docker exec claude-code claude-projects`. Projects already running are skipped.
 - **Settings:** the variables `AUTOSTART_PROJECTS` (`all`, `none` or a list), `AUTOSTART_EXCLUDE`, `REMOTE_CONTROL_NAME`, `GIT_USER_NAME` and `GIT_USER_EMAIL` are in the Unraid template.
+
+## Folder trust
+
+Claude asks **"Do you trust this folder?"** once for each git repository. That includes each project in `/workspace`: trust carries down to subfolders, but not into separate repositories. Trust lets a repo's own `.claude/` settings, such as allow rules, extra directories and some MCP setup, take effect. That's how a repo you didn't write could grant itself more access.
+
+`claude-new-project` answers that question in advance **only for code that's yours**:
+
+| Request | Trusted automatically? |
+|---|---|
+| `claude-new-project plex-tools` (new, empty) | Yes |
+| `claude-new-project x https://github.com/frequencylost/x` | Yes, because it matches `TRUSTED_REPO_PREFIXES` |
+| `claude-new-project y https://github.com/someone-else/y` | **No.** Answer the question in tmux |
+
+It records trust where Claude itself does: `projects["/workspace/<name>"].hasTrustDialogAccepted` in `~/.claude.json`, written atomically. The Claude Code docs describe this key as the manual way to trust a folder. There's no official setting to pre-approve trust, so treat this as a narrow workaround. If a running chat ever drops the entry, the worst case is that the question appears again.
+
+Trust isn't the only safeguard: the docs note a repo's hooks can run with only parent trust. Only auto-trust code you own.
 
 ## Adding software
 
@@ -72,9 +85,11 @@ The folders stay where they are, so sign-in and chat history carry over. History
 
 1. **Publish the image.** Push this repo to GitHub and let the workflow finish. In GitHub → Packages → `claude-code-unraid`, check the package is **public**, so Unraid can pull it without a login. A stale `docker login ghcr.io` on the server breaks pulls; `docker logout ghcr.io` fixes that.
 2. **Stop the old container** in the Docker tab.
-3. **Snapshot first** (instant, and your rollback point):
+3. **Snapshot first** (instant, and your rollback point). On Unraid, each app's appdata folder is often its own ZFS dataset, and a snapshot of `appdata` does **not** include child datasets. So find the dataset that actually holds the folder, and snapshot that one:
    ```bash
-   zfs snapshot supercache/appdata@before-claude-code-unraid
+   zfs list -H -o name /mnt/supercache/appdata/claude-code      # e.g. supercache/appdata/claude-code
+   zfs snapshot supercache/appdata/claude-code@before-claude-code-unraid
+   ls /mnt/supercache/appdata/claude-code/.zfs/snapshot/before-claude-code-unraid   # should list home and workspace
    ```
 4. **Hand the folders to the new user:**
    ```bash
@@ -101,4 +116,11 @@ The folders stay where they are, so sign-in and chat history carry over. History
 1. Stop the container.
 2. Set it back to `louij2/claude-code:latest`, host networking, Home → `/root`, and the old Extra Parameters (`--memory=2g --cpus=2`, or what you used).
 3. Apply. That image runs as root, so file ownership doesn't matter.
-4. If anything got damaged, restore it from `/mnt/supercache/appdata/.zfs/snapshot/before-claude-code-unraid/claude-code/`.
+4. If anything got damaged, restore it from `/mnt/supercache/appdata/claude-code/.zfs/snapshot/before-claude-code-unraid/`, or roll the whole dataset back with `zfs rollback supercache/appdata/claude-code@before-claude-code-unraid`.
+
+## Verified behaviour
+
+Checked on Unraid 7.3 on 2026-11-28:
+- **The bypass lock holds.** Both `--dangerously-skip-permissions` and `--permission-mode bypassPermissions` start in `default` mode. Check with `claude -p "hi" --output-format stream-json --verbose`, whose first line shows `permissionMode`.
+- **The deny rules hold.** Claude's Read tool is refused on `~/.claude/.credentials.json`.
+- **Clean stop:** `docker stop` takes about 1s with exit code 0, and a restart brings back the lobby and every project chat without reinstalling Claude Code.

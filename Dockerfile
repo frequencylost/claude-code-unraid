@@ -69,7 +69,8 @@ RUN useradd --uid "${UID}" --gid "${GID}" --create-home --home-dir /home/claude 
 COPY tmux.conf /usr/local/share/claude-code/tmux.conf
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY claude-projects /usr/local/bin/claude-projects
-RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/claude-projects \
+COPY claude-new-project /usr/local/bin/claude-new-project
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/claude-projects /usr/local/bin/claude-new-project \
     && chmod 644 /etc/claude-code/managed-settings.json
 
 # Set after the npm install above, so the fallback copy goes to /usr/local while anything

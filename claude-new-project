@@ -1,0 +1,70 @@
+#!/bin/bash
+# Create a project in /workspace and start its Remote Control chat.
+#
+#   claude-new-project <name>              new empty project (git init)    -> trusted
+#   claude-new-project <name> <git-url>    clone a repository              -> trusted only if the URL is yours
+#
+# "Yours" means the URL starts with one of TRUSTED_REPO_PREFIXES (space-separated; default: your
+# GitHub account over https and ssh). Anything else is cloned but NOT trusted, so Claude's
+# "Do you trust this folder?" question still appears in that project's tmux window for you to answer.
+#
+# Trust is recorded the same way Claude records it when you answer "Yes":
+# projects["/workspace/<name>"].hasTrustDialogAccepted = true in ~/.claude.json.
+set -euo pipefail
+
+name="${1:-}"
+url="${2:-}"
+PREFIXES="${TRUSTED_REPO_PREFIXES:-https://github.com/frequencylost/ git@github.com:frequencylost/}"
+LOBBY="${REMOTE_CONTROL_NAME:-tower}"
+
+usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[ -n "$name" ] || usage
+if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+  echo "Project names must be lowercase letters, digits, '.', '-' or '_', with no spaces: '$name'"; exit 1
+fi
+[ "$name" != "$LOBBY" ] || { echo "'$name' is the lobby chat's name; pick another."; exit 1; }
+d="/workspace/$name"
+[ ! -e "$d" ] || { echo "$d already exists. To start its chat: claude-projects $name"; exit 1; }
+
+trusted=no
+if [ -z "$url" ]; then
+  mkdir -p "$d"
+  git -C "$d" init -q -b main
+  trusted=yes
+  echo "Created empty project $d (git initialised)."
+else
+  git clone -q -- "$url" "$d"
+  echo "Cloned $url into $d."
+  lower_url="$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')"
+  for p in $PREFIXES; do
+    lp="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"
+    case "$lower_url" in "$lp"*) trusted=yes ;; esac
+  done
+fi
+
+if [ "$trusted" = yes ]; then
+  # Atomic update: write a temp file next to ~/.claude.json, then rename it into place.
+  python3 - "$d" <<'PY'
+import json, os, sys, tempfile
+path = os.path.expanduser("~/.claude.json")
+key = sys.argv[1]
+with open(path) as f:
+    data = json.load(f)
+entry = data.setdefault("projects", {}).setdefault(key, {})
+if entry.get("hasTrustDialogAccepted") is not True:
+    entry["hasTrustDialogAccepted"] = True
+    mode = os.stat(path).st_mode & 0o777
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".claude.json.new-project.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+PY
+  echo "Marked $d as trusted (it is new, or cloned from one of: $PREFIXES)."
+else
+  echo "NOT trusted automatically: $url is not under one of: $PREFIXES"
+  echo "Answer the trust question yourself in tmux:  docker exec -it <container> tmux attach -t ${TMUX_SESSION:-main}  then Ctrl-b w -> $name"
+fi
+
+claude-projects "$name"
+echo "Its Remote Control chat is named '$name' and appears in the Claude app once it has started."
