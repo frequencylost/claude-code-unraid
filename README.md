@@ -69,6 +69,7 @@ Trust isn't the only safeguard: the docs note a repo's hooks can run with only p
 | npm command-line tools | `npm install -g <pkg>`, which lands in `~/.npm-global` | No |
 | Python packages | a virtual environment per project, or `pipx install <pkg>` | No |
 | Single-file binaries | put them in `~/.local/bin` | No |
+| Go | already in `~/.local/go`. Go downloads the version a project's `go.mod` asks for by itself. Debian's own Go package is far too old | No |
 | System packages (`apt`) | add a line to the `Dockerfile`, push, wait for the build, then **Apply Update** in Unraid | Yes, a few minutes |
 
 To try an apt package first, without rebuilding, run as root from the server: `ssh unraid docker exec -u 0 claude-code apt-get install -y <pkg>`. It's gone after the next image update.

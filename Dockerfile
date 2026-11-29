@@ -40,7 +40,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       netcat-openbsd \
       libxml2-utils \
       rsync \
+      zip \
+      tree \
+      sqlite3 \
+      shellcheck \
+      php-cli \
+      build-essential \
     && rm -rf /var/lib/apt/lists/*
+
+# Headless browser for screenshots and web UI tests, plus fonts so pages render properly
+# (CJK for Japanese/Chinese/Korean titles, emoji, and Arial/Times-compatible Latin fonts).
+# Installing chromium also brings the shared libraries (libnss3, libgbm, ...) that
+# Playwright's and Puppeteer's own downloaded browsers need, which `playwright install-deps`
+# could not add here because it needs root.
+# Chromium's own sandbox needs user namespaces, which this locked-down container does not
+# allow, so the wrapper adds --no-sandbox. The container itself is the sandbox.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      chromium \
+      fonts-noto-cjk \
+      fonts-noto-color-emoji \
+      fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/no-sandbox
 
 # GitHub CLI from GitHub's own apt repository.
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
